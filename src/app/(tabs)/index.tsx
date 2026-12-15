@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { BlurView } from 'expo-blur';
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, {
   useCallback,
   useEffect,
@@ -36,7 +36,6 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import type { EdgeInsets } from 'react-native-safe-area-context';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // 使用 @ 别名导入组件
 import {
@@ -50,6 +49,7 @@ import {
   type RawFeedTarget,
 } from '@/api/zhihu';
 import { BouncyButton } from '@/components/BouncyButton';
+import { CollapsedContentRow } from '@/components/CollapsedContentRow';
 import { DailyList } from '@/components/DailyList';
 import { DetailGlassSurface } from '@/components/DetailGlassSurface';
 import { FeedCard } from '@/components/FeedCard';
@@ -60,6 +60,7 @@ import {
   ScrollableNavigationRow,
 } from '@/components/home/ScrollableNavigationRow';
 import { TopTabLabel } from '@/components/home/TopTabLabel';
+import { useHomeTabPress } from '@/components/home/useHomeTabPress';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { QueryErrorView } from '@/components/QueryErrorView';
 import { RecentMoments } from '@/components/RecentMoments';
@@ -73,6 +74,7 @@ import {
 } from '@/features/adaptive-layout/PaneContext';
 import { hasReusableAnswerDetail } from '@/features/rich-content';
 import { useCollapsibleChromeScroll } from '@/hooks/useCollapsibleChromeScroll';
+import { useContentListFilter } from '@/hooks/useContentListFilter';
 import { useEndReachedPagination } from '@/hooks/useEndReachedPagination';
 import { useFeedPageReadTouch } from '@/hooks/useFeedPageReadTouch';
 import { useGuestBootstrap } from '@/hooks/useGuestBootstrap';
@@ -90,18 +92,13 @@ import {
 } from '@/storage/feedExposureRepository';
 import { getAuthSessionVersion, useAuthStore } from '@/store/useAuthStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { getTargetFilterMetadata } from '@/utils/contentFilterSignals';
 import {
   actionTextNamesAuthor,
   formatFeedActionText,
 } from '@/utils/feedActionText';
 import { supportsLocalFeedDedup } from '@/utils/feedDedup';
-import {
-  applyFeedFilter,
-  type CollapsedGroup,
-  type FeedFilterRules,
-  isCollapsedGroup,
-  supportsLocalFeedFilter,
-} from '@/utils/feedFilter';
+import { type FilteredListItem, isCollapsedGroup } from '@/utils/feedFilter';
 import {
   type FeedContentIdentity,
   getFeedContentIdentity,
@@ -120,7 +117,7 @@ import {
 import { refreshFeedQuery } from '@/utils/feedRefresh';
 import { resolveLocalAccountKey } from '@/utils/localAccount';
 import { shouldRetryQuery } from '@/utils/query';
-import { normalizeAnswerType, parseRecommendData } from '@/utils/recommendFeed';
+import { hasAdPromotion, parseRecommendData } from '@/utils/recommendFeed';
 import { getZhihuErrorMessage } from '@/utils/zhihuError';
 import ProfileScreen from './profile';
 import PublishScreen from './publish';
@@ -138,7 +135,7 @@ const TABS = [
 ] as const;
 type TabType = (typeof TABS)[number];
 type FeedTabType = keyof typeof FEED_URLS;
-type FeedListItem = FeedItem | HotItem | CollapsedGroup;
+type FeedListItem = FilteredListItem<FeedItem | HotItem>;
 interface FeedPage {
   items: Array<FeedItem | HotItem>;
   nextUrl: string | null;
@@ -186,11 +183,13 @@ export default function HomeScreen() {
   const isFocused = usePaneActive();
   const colorScheme = useColorScheme();
   const router = useRouter();
-  const navigation = useNavigation();
   const params = useLocalSearchParams<{ tab?: string }>();
   const { visibleTabs, defaultTab, localCityName, useNativeIOSBottomTabs } =
     useSettingsStore();
   const nativeIOSBottomTabs = Platform.OS === 'ios' && useNativeIOSBottomTabs;
+
+  const contentTop = insets.top + TOP_NAV_HEIGHT + 10;
+  const [searchActive, setSearchActive] = useState(false);
 
   // 动态过滤 Tabs
   const currentTabs = useMemo<TabType[]>(() => {
@@ -386,31 +385,23 @@ export default function HomeScreen() {
     }
   }, [currentPage, homeTabsCount, scrolledTabs]);
 
-  // 监听原生底栏 tabPress 事件：在首页处于激活状态时重复点击底部 Tab 触发滚动置顶或刷新
-  useEffect(() => {
-    if (!nativeIOSBottomTabs) return;
-    const nav = navigation as unknown as {
-      addListener: (
-        event: 'tabPress',
-        callback: (e: { preventDefault: () => void }) => void,
-      ) => () => void;
-    };
-    const unsubscribe = nav.addListener?.('tabPress', () => {
-      // 仅在首页处于当前焦点状态时（即重复点击当前已处于前台的“首页”Tab）才触发滚动置顶或刷新；
-      // 从底栏其他 Tab（如“我的”）切换回首页时，isFocused 为 false，保持既有阅读位置不变。
-      if (!isFocused) return;
-      handleHomeTabPress();
-    });
-    return unsubscribe;
-  }, [navigation, nativeIOSBottomTabs, isFocused, handleHomeTabPress]);
+  useHomeTabPress(
+    nativeIOSBottomTabs && isFocused,
+    searchActive,
+    setSearchActive,
+    handleHomeTabPress,
+  );
 
-  const handleTabPress = (index: number) => {
-    if (currentPage === index) {
-      handleHomeTabPress();
-      return;
-    }
-    pagerRef.current?.setPage(index);
-  };
+  const handleTabPress = useCallback(
+    (index: number) => {
+      if (currentPage === index) {
+        handleHomeTabPress();
+        return;
+      }
+      pagerRef.current?.setPage(index);
+    },
+    [currentPage, handleHomeTabPress],
+  );
 
   // Keep the glass inside the native tab screen so its scroll content is sampled.
   const topGlassStyle = useAnimatedStyle(() => {
@@ -553,7 +544,9 @@ export default function HomeScreen() {
           ref={pagerRef}
           style={styles.pager}
           initialPage={initialPageIndex}
-          scrollEnabled={!recentMomentsInteracting}
+          accessibilityElementsHidden={searchActive}
+          pointerEvents={searchActive ? 'none' : 'auto'}
+          scrollEnabled={!recentMomentsInteracting && !searchActive}
           onPageScroll={pageScrollHandler}
           onPageScrollStateChanged={(event) =>
             setPagerSettled(event.nativeEvent.pageScrollState === 'idle')
@@ -575,7 +568,7 @@ export default function HomeScreen() {
                     ref={(element) => {
                       listRefs.current[idx] = element;
                     }}
-                    insets={insets}
+                    contentTop={contentTop}
                     chrome={{
                       enabled: isFocused && currentPage === idx,
                       topOffset: topNavOffset,
@@ -593,7 +586,7 @@ export default function HomeScreen() {
                   <PublishScreen />
                 ) : tab === 'profile' ? (
                   <ProfileScreen
-                    isActive={isFocused && currentPage === idx}
+                    isActive={isFocused && currentPage === idx && !searchActive}
                     pagerSettled={pagerSettled}
                   />
                 ) : (
@@ -602,8 +595,8 @@ export default function HomeScreen() {
                       listRefs.current[idx] = element;
                     }}
                     tab={tab as FeedTabType}
-                    isActive={isFocused && currentPage === idx}
-                    insets={insets}
+                    isActive={isFocused && currentPage === idx && !searchActive}
+                    contentTop={contentTop}
                     guestCookieReady={guestCookieReady}
                     pagerGesture={pagerGesture}
                     onRecentMomentsInteractionChange={
@@ -926,7 +919,7 @@ const FeedList = React.forwardRef<
   {
     tab: FeedTabType;
     isActive: boolean;
-    insets: EdgeInsets;
+    contentTop: number;
     guestCookieReady: boolean;
     pagerGesture: ReturnType<typeof Gesture.Native>;
     onRecentMomentsInteractionChange?: (interacting: boolean) => void;
@@ -942,7 +935,7 @@ const FeedList = React.forwardRef<
     {
       tab,
       isActive,
-      insets,
+      contentTop,
       guestCookieReady,
       pagerGesture,
       onRecentMomentsInteractionChange,
@@ -963,22 +956,6 @@ const FeedList = React.forwardRef<
       recommendRequestIncludeDesktop,
       recommendRequestIncludeAdInterval,
       recommendRequestAdInterval,
-      enableLocalFeedFilter,
-      filterMode,
-      filterShowReason,
-      filterHideAdPlaceholders,
-      filterBlockPaid,
-      filterBlockAdPlatform,
-      filterBlockZhihuSchool,
-      filterBlockWeChat,
-      filterBlockLabeled,
-      filterBlockOrgAuthor,
-      filterBlockAdvertiser,
-      filterEnableQuality,
-      filterQualityLevel,
-      filterRegexPatterns,
-      filterKeepFollowing,
-      filterKeepUpvotedByFollowee,
     } = useSettingsStore();
     const tintColor = useThemeColor({}, 'primary');
     const backgroundColor = useThemeColor({}, 'background');
@@ -1008,50 +985,9 @@ const FeedList = React.forwardRef<
       return { accountKey: localAccountKey, feedType: tab };
     }, [enableFeedCacheOnLaunch, localAccountKey, tab]);
 
-    const filterRules = useMemo<FeedFilterRules>(
-      () => ({
-        blockPaid: filterBlockPaid,
-        blockAdPlatform: filterBlockAdPlatform,
-        blockZhihuSchool: filterBlockZhihuSchool,
-        blockWeChat: filterBlockWeChat,
-        blockLabeled: filterBlockLabeled,
-        blockOrgAuthor: filterBlockOrgAuthor,
-        blockAdvertiser: filterBlockAdvertiser,
-        enableQuality: filterEnableQuality,
-        qualityLevel: filterQualityLevel,
-        regexPatterns: filterRegexPatterns,
-        keepFollowing: filterKeepFollowing,
-        keepUpvotedByFollowee: filterKeepUpvotedByFollowee,
-      }),
-      [
-        filterBlockPaid,
-        filterBlockAdPlatform,
-        filterBlockZhihuSchool,
-        filterBlockWeChat,
-        filterBlockLabeled,
-        filterBlockOrgAuthor,
-        filterBlockAdvertiser,
-        filterEnableQuality,
-        filterQualityLevel,
-        filterRegexPatterns,
-        filterKeepFollowing,
-        filterKeepUpvotedByFollowee,
-      ],
-    );
-    // 本地过滤仅作用于推荐流
-    const filterEnabled = enableLocalFeedFilter && supportsLocalFeedFilter(tab);
-    // 折叠组展开状态：刷新即重置，不持久化
-    const [expandedCollapsedKeys, setExpandedCollapsedKeys] = useState<
-      Set<string>
-    >(new Set());
-    const toggleCollapsed = useCallback((groupKey: string) => {
-      setExpandedCollapsedKeys((prev) => {
-        const next = new Set(prev);
-        if (next.has(groupKey)) next.delete(groupKey);
-        else next.add(groupKey);
-        return next;
-      });
-    }, []);
+    const { filterEnabled, filterItems, collapsedRowProps, resetCollapsed } =
+      useContentListFilter(tab, localAccountKey ?? undefined);
+
     // 隐藏模式下的自动补页轮次，handleRefresh 时清零
     const autoFetchRounds = useRef(0);
     // 补页预算耗尽（仍有下一页但已停止自动补）——ref 不触发重渲染，
@@ -1178,7 +1114,7 @@ const FeedList = React.forwardRef<
       feedQueryKey,
       async () => {
         cancelPendingIntentRef.current();
-        setExpandedCollapsedKeys(new Set());
+        resetCollapsed();
         autoFetchRounds.current = 0;
         setAutoFetchExhausted(false);
         const keys = await refreshFeedQuery(
@@ -1302,14 +1238,8 @@ const FeedList = React.forwardRef<
     const flattenedData = useMemo(() => {
       const all = visibleData?.pages.flatMap((page) => page.items) ?? [];
       const seen = new Set<string>();
-      const deduped: FeedListItem[] = [];
+      const deduped: (FeedItem | HotItem)[] = [];
       for (const item of all) {
-        // 启动缓存与解析均只产出 FeedItem / HotItem，折叠行不会从源头进入；
-        // 这里仅做类型收窄，避免 CollapsedGroup 误传入 identity 函数。
-        if (isCollapsedGroup(item)) {
-          deduped.push(item);
-          continue;
-        }
         const inMemoryKey = getInMemoryFeedKey(item);
         if (!inMemoryKey || seen.has(inMemoryKey)) continue;
         seen.add(inMemoryKey);
@@ -1325,45 +1255,12 @@ const FeedList = React.forwardRef<
         deduped.push(item);
       }
 
-      // 本地过滤仅作用于推荐流。Recommend tab 下 deduped 全为 FeedItem。
-      if (filterEnabled) {
-        const filtered = applyFeedFilter(
-          deduped as FeedItem[],
-          filterRules,
-          filterMode,
-          filterHideAdPlaceholders,
-        );
-        const out: FeedListItem[] = [];
-        for (const item of filtered) {
-          if (
-            isCollapsedGroup(item) &&
-            expandedCollapsedKeys.has(item.groupKey)
-          ) {
-            // 已展开：保留折叠行（变「已展开」态）并把内容平铺回列表
-            out.push(item);
-            for (const sub of item.items) out.push(sub);
-          } else {
-            out.push(item);
-          }
-        }
-        return out;
-      }
-      return deduped;
-    }, [
-      visibleData,
-      localDedupEnabled,
-      recentExposureKeys,
-      filterEnabled,
-      filterRules,
-      filterMode,
-      filterHideAdPlaceholders,
-      expandedCollapsedKeys,
-    ]);
-
-    const listExtraData = useMemo(
-      () => ({ expandedCollapsedKeys, filterMode, filterRules }),
-      [expandedCollapsedKeys, filterMode, filterRules],
-    );
+      return filterItems(
+        deduped,
+        (item) => ('type' in item ? item : undefined),
+        (item) => getInMemoryFeedKey(item) || item.id,
+      );
+    }, [visibleData, localDedupEnabled, recentExposureKeys, filterItems]);
 
     const flashListRef = useRef<FlashListRef<FeedListItem>>(null);
 
@@ -1441,7 +1338,7 @@ const FeedList = React.forwardRef<
     return (
       <PullToRefresh
         enabled={isActive}
-        indicatorTop={insets.top + TOP_NAV_HEIGHT + 10}
+        indicatorTop={contentTop}
         onRefresh={handleRefresh}
         refreshing={isRefreshing}
         backgroundColor={backgroundColor}
@@ -1456,7 +1353,7 @@ const FeedList = React.forwardRef<
           nestedScrollEnabled
           overScrollMode="never"
           data={flattenedData}
-          extraData={listExtraData}
+          extraData={collapsedRowProps}
           keyExtractor={(item, index) => {
             if (isCollapsedGroup(item)) return `collapsed-${item.groupKey}`;
             const key = getInMemoryFeedKey(item);
@@ -1469,33 +1366,13 @@ const FeedList = React.forwardRef<
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={{
-            paddingTop: insets.top + 60,
+            paddingTop: contentTop,
             paddingBottom: 120,
           }}
           renderItem={({ item }: { item: FeedListItem }) => {
             if (isCollapsedGroup(item)) {
-              const expanded = expandedCollapsedKeys.has(item.groupKey);
-              const showReason = filterMode === 'collapse' && filterShowReason;
               return (
-                <BouncyButton
-                  onPress={() => toggleCollapsed(item.groupKey)}
-                  className="mx-2 my-1 flex-row items-center justify-between rounded-xl px-4 py-3"
-                  style={{ backgroundColor: `${tintColor}14` }}
-                >
-                  <Text type="secondary">
-                    {expanded
-                      ? `已展开 ${item.items.length} 条`
-                      : `已折叠 ${item.items.length} 条`}
-                    {showReason && !expanded && item.reasons.length > 0
-                      ? ` · ${item.reasons.join('、')}`
-                      : ''}
-                  </Text>
-                  <Ionicons
-                    name={expanded ? 'chevron-up' : 'chevron-down'}
-                    size={16}
-                    color={tintColor}
-                  />
-                </BouncyButton>
+                <CollapsedContentRow group={item} {...collapsedRowProps} />
               );
             }
             return tab === 'hot' ? (
@@ -1681,8 +1558,8 @@ function parseFollowingData(item: RawFeedItem): FeedItem | null {
     ...getContentCollectionMetadata(target),
     voted: getContentVoteState(appType, target) ?? 0,
     type: appType,
-    answerType: normalizeAnswerType(target),
-    contentNeedTruncated: target.content_need_truncated,
+    ...getTargetFilterMetadata(target),
+    isAdPromotion: hasAdPromotion(item.promotion_extra),
     topics: target.topics?.map((topic) => ({
       id: topic.id,
       name: topic.name,

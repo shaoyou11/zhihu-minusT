@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react-native';
+import type { NativeStackNavigationOptions } from 'expo-router/native-stack';
 import type { ReactNode } from 'react';
 import { StyleSheet, type ViewProps } from 'react-native';
 import RootLayout from '../src/app/_layout';
@@ -38,7 +39,7 @@ jest.mock('expo-router', () => {
     options,
   }: {
     name: string;
-    options?: { headerShown?: boolean };
+    options?: NativeStackNavigationOptions;
   }) => {
     mockScreenOptions.set(name, options ?? {});
     return null;
@@ -78,6 +79,7 @@ jest.mock('react-native-gesture-handler', () => ({
   },
 }));
 jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaInsetsContext: jest.requireActual('react').createContext(null),
   SafeAreaProvider: ({ children }: { children: ReactNode }) => children,
 }));
 jest.mock('react-native-root-siblings', () => ({
@@ -106,6 +108,9 @@ jest.mock('../src/components/DoubleTapActionSheet', () => ({
 }));
 jest.mock('../src/components/profile/ProfileAvatarBridge', () => ({
   ProfileAvatarBridgeOverlay: () => null,
+}));
+jest.mock('../src/features/adaptive-layout/AndroidBackNavigation', () => ({
+  AndroidBackNavigation: () => null,
 }));
 jest.mock('../src/components/GradientMaskOverlay', () => ({
   GradientMaskOverlay: ({
@@ -152,6 +157,9 @@ jest.mock('../src/store/useThemeStore', () => ({
 jest.mock('../src/store/useSettingsStore', () => ({
   useInitialSettingsReady: jest.requireActual('zustand').create(() => true),
   useSettingsStore: jest.requireActual('zustand').create(() => ({
+    fontSizeScale: 1,
+    lineHeightScale: 1.5,
+    largeScreenLayoutMode: 'single',
     primaryColor: '#0084ff',
     readingBackground: 'default',
     textContrast: 'standard',

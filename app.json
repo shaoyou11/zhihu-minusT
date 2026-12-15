@@ -204,7 +204,7 @@
       "package": "com.huamu013.ZhihuMinusMinus",
       "permissions": ["REQUEST_INSTALL_PACKAGES"],
       "predictiveBackGestureEnabled": true,
-      "versionCode": 1001
+      "versionCode": 1002
     },
     "experiments": {
       "typedRoutes": true
@@ -282,7 +282,8 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "scheme": "zhihu",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "buildNumber": "259"
     },
     "name": "知乎 minusT",
     "orientation": "default",
@@ -359,7 +360,7 @@
     "scheme": "zhihu--",
     "slug": "ZhihuMinusT",
     "userInterfaceStyle": "automatic",
-    "version": "0.10.1",
+    "version": "0.10.2",
     "web": {
       "bundler": "metro",
       "favicon": "./src/assets/images/favicon.png",
