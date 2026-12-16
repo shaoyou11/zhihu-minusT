@@ -6,6 +6,7 @@ import {
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { voteContent } from '../src/api/zhihu/voters';
+import { AnswerPreviewFloatingBar } from '../src/components/AnswerPreviewFloatingBar';
 import { SegmentedVoteCapsule } from '../src/components/SegmentedVoteCapsule';
 import { colors } from '../src/constants/designTokens';
 
@@ -30,6 +31,10 @@ jest.mock('react-native-reanimated', () => ({
   withSequence: (...values: number[]) => values.at(-1),
   withSpring: (value: number) => value,
   withTiming: (value: number) => value,
+  Extrapolation: { CLAMP: 'clamp' },
+  ReduceMotion: { System: 'system' },
+  interpolate: () => 0,
+  useAnimatedReaction: () => {},
 }));
 jest.mock('../src/components/VoteTriangle', () => {
   const react = jest.requireActual<typeof import('react')>('react');
@@ -48,6 +53,7 @@ jest.mock('../src/components/Themed', () => {
   >('../src/constants/designTokens').colors.light;
   return {
     Text: native.Text,
+    View: native.View,
     useThemeColor: () => palette.primary,
     useRuntimeThemeColors: () => palette,
   };
@@ -58,6 +64,33 @@ jest.mock('../src/components/useColorScheme', () => ({
 jest.mock('../src/components/BouncyButton', () => ({
   BouncyButton:
     jest.requireActual<typeof import('react-native')>('react-native').Pressable,
+}));
+jest.mock('../src/features/adaptive-layout/PaneContext', () => ({
+  usePaneDimensions: () => ({
+    width: 320,
+    height: 700,
+    fontScale: 2,
+    scale: 3,
+  }),
+}));
+jest.mock('../src/features/adaptive-layout/usePaneRouter', () => ({
+  usePaneRouter: () => ({ push: jest.fn() }),
+}));
+jest.mock('../src/components/surfaces/FloatingSurface', () => ({
+  useIsLiquidGlassActive: () => false,
+  FloatingSurface: jest.requireActual('react-native').View,
+}));
+jest.mock('@expo/vector-icons/Ionicons', () => () => null);
+jest.mock('../src/components/CollectionButton', () => ({
+  CollectionButton: ({ count }: { count: number }) => {
+    const react = jest.requireActual<typeof import('react')>('react');
+    const native =
+      jest.requireActual<typeof import('react-native')>('react-native');
+    return react.createElement(native.Text, null, count);
+  },
+}));
+jest.mock('../src/components/CommentBubbleIcon', () => ({
+  CommentBubbleIcon: () => null,
 }));
 jest.mock('../src/utils/toast', () => ({ showToast: jest.fn() }));
 
@@ -326,5 +359,67 @@ test.each([1116, 123456789])(
     const label = host.getByText(String(count));
     expect(label.props.numberOfLines).toBeUndefined();
     expect(label.props.ellipsizeMode).toBeUndefined();
+  },
+);
+
+test.each([0, 1] as const)(
+  'floating preview reserves the full 1116 count with all actions (vote=%s)',
+  async (voting) => {
+    const client = createClient();
+    const onCollapse = jest.fn();
+    const onMore = jest.fn();
+    const onHeightChange = jest.fn();
+    const answer = {
+      id: 'synthetic-1116',
+      type: 'answer',
+      question: { id: 'q', title: '' },
+      author: { id: '', name: '', url_token: '', avatar_url: '', headline: '' },
+      excerpt: '',
+      voteup_count: 1116,
+      comment_count: 4567,
+      favlists_count: 789,
+      relationship: { is_author: false, is_favorited: false, voting },
+    } as const;
+    const preview = (visible: boolean) => (
+      <QueryClientProvider client={client}>
+        <AnswerPreviewFloatingBar
+          answer={answer}
+          visible={visible}
+          bottomInset={0}
+          onCollapse={onCollapse}
+          onMore={onMore}
+          onHeightChange={onHeightChange}
+        />
+      </QueryClientProvider>
+    );
+    const host = await render(preview(true));
+    expect(host.getByTestId('content-action-islands-row')).toHaveStyle({
+      flexWrap: 'wrap',
+    });
+    await fireEvent(host.getByTestId('content-action-islands'), 'layout', {
+      nativeEvent: { layout: { x: 16, y: 580, width: 288, height: 104 } },
+    });
+    expect(onHeightChange).toHaveBeenCalledWith(104);
+    const count = host.getByText('1116');
+    expect(count.props.ellipsizeMode).toBeUndefined();
+    expect(StyleSheet.flatten(count.props.style).flexShrink).toBeUndefined();
+    expect(
+      host.getByRole('button', {
+        name: `${voting ? '取消赞同' : '赞同'}，1116`,
+      }),
+    ).toBeOnTheScreen();
+    expect(
+      host.getByRole('button', { name: '4567 条回答评论' }),
+    ).toBeOnTheScreen();
+    expect(host.getByText('789')).toBeOnTheScreen();
+    await fireEvent.press(host.getByRole('button', { name: '回答更多操作' }));
+    expect(onMore).toHaveBeenCalledWith(answer);
+    await fireEvent.press(host.getByRole('button', { name: '收起当前回答' }));
+    expect(onCollapse).toHaveBeenCalledWith(answer.id);
+    await host.rerender(preview(false));
+    expect(host.queryByRole('button', { name: '回答更多操作' })).toBeNull();
+    await host.rerender(preview(true));
+    expect(host.getByText('1116')).toBeOnTheScreen();
+    expect(voteContent).not.toHaveBeenCalled();
   },
 );

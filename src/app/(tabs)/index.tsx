@@ -64,6 +64,7 @@ import { useHomeTabPress } from '@/components/home/useHomeTabPress';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { QueryErrorView } from '@/components/QueryErrorView';
 import { RecentMoments } from '@/components/RecentMoments';
+import { TabBarExpandOnScrollUp } from '@/components/TabBarExpandOnScrollUp';
 import { Text, useThemeColor, View } from '@/components/Themed';
 import { ThemedLoadingIndicator } from '@/components/ThemedLoadingIndicator';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -115,6 +116,7 @@ import {
   type FeedReadTouchBatch,
 } from '@/utils/feedReadTouch';
 import { refreshFeedQuery } from '@/utils/feedRefresh';
+import { ImpactFeedbackStyle, impactAsync } from '@/utils/haptics';
 import { resolveLocalAccountKey } from '@/utils/localAccount';
 import { shouldRetryQuery } from '@/utils/query';
 import { hasAdPromotion, parseRecommendData } from '@/utils/recommendFeed';
@@ -373,6 +375,7 @@ export default function HomeScreen() {
       } else {
         // 在顶部时，刷新当前 tab 的内容
         listRefs.current[currentPage]?.refresh?.();
+        return true;
       }
     } else {
       // 如果不在首页 Tab（如发布或我的页面），则回到离开前停留的分区
@@ -383,13 +386,20 @@ export default function HomeScreen() {
       );
       pagerRef.current?.setPage(targetPage);
     }
+    return false;
   }, [currentPage, homeTabsCount, scrolledTabs]);
+
+  // 原生底栏点击没有系统触感，刷新也不经过下拉手势，这里补一次触感反馈。
+  // 第一次点击只收起搜索时不经过这里，保持无触感。
+  const handleNativeHomeTabReselect = useCallback(() => {
+    if (handleHomeTabPress()) void impactAsync(ImpactFeedbackStyle.Light);
+  }, [handleHomeTabPress]);
 
   useHomeTabPress(
     nativeIOSBottomTabs && isFocused,
     searchActive,
     setSearchActive,
-    handleHomeTabPress,
+    handleNativeHomeTabReselect,
   );
 
   const handleTabPress = useCallback(
@@ -620,6 +630,7 @@ export default function HomeScreen() {
         </AnimatedPagerView>
       </GestureDetector>
 
+      {nativeIOSBottomTabs ? <TabBarExpandOnScrollUp /> : null}
       <Animated.View
         pointerEvents="none"
         style={[styles.topGlass, topGlassStyle]}

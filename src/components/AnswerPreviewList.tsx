@@ -443,6 +443,9 @@ export function AnswerPreviewList({
     readAnswerIds,
     !waitingForFirstAnswer && getAuthSessionVersion() === query.sessionVersion,
   );
+  const [floatingBarHeight, setFloatingBarHeight] = useState(
+    CONTENT_ACTION_BAR_HEIGHT,
+  );
   const floatingBar = useAnswerPreviewFloatingBar({
     scope,
     items: displayedAnswers,
@@ -693,7 +696,7 @@ export function AnswerPreviewList({
         contentContainerStyle={{
           paddingHorizontal: 6,
           paddingTop: insets.top + navigationHeight + 4,
-          paddingBottom: actionBarBottom + CONTENT_ACTION_BAR_HEIGHT + 20,
+          paddingBottom: actionBarBottom + floatingBarHeight + 20,
         }}
         renderItem={({ item, index }) =>
           isCollapsedGroup(item) ? (
@@ -817,6 +820,7 @@ export function AnswerPreviewList({
         answer={floatingBar.activeAnswer}
         visible={floatingBar.visible}
         bottomInset={insets.bottom}
+        onHeightChange={setFloatingBarHeight}
         canCollapse={
           floatingBar.activeAnswer !== null &&
           expandedIds.has(floatingBar.activeAnswer.id)

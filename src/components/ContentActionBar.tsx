@@ -7,7 +7,12 @@ import {
   useEffect,
   useState,
 } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import {
+  type LayoutChangeEvent,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -34,6 +39,9 @@ import { usePaneDimensions } from '@/features/adaptive-layout/PaneContext';
 import { useReduceTransparency } from '@/hooks/useReduceTransparency';
 
 export const CONTENT_ACTION_BAR_HEIGHT = 48;
+const ISLAND_ROW_GAP = 8;
+export const WRAPPED_ACTION_BAR_HEIGHT =
+  CONTENT_ACTION_BAR_HEIGHT * 2 + ISLAND_ROW_GAP;
 
 export interface ContentActionBarProps {
   collapseProgress?: SharedValue<number>;
@@ -48,6 +56,8 @@ export interface ContentActionBarProps {
   style?: ComponentProps<typeof Animated.View>['style'];
   visible?: boolean;
   shrinkLeading?: boolean;
+  wrapIslands?: boolean;
+  onIslandsLayout?: (event: LayoutChangeEvent) => void;
   interactiveGlass?: boolean;
 }
 
@@ -73,6 +83,8 @@ export function ContentActionBar({
   style,
   visible = true,
   shrinkLeading = false,
+  wrapIslands = false,
+  onIslandsLayout,
   interactiveGlass = false,
 }: ContentActionBarProps) {
   const colors = useRuntimeThemeColors();
@@ -179,7 +191,9 @@ export function ContentActionBar({
 
     return (
       <Animated.View
-        pointerEvents={visible ? 'auto' : 'none'}
+        testID="content-action-islands"
+        pointerEvents={visible ? (wrapIslands ? 'box-none' : 'auto') : 'none'}
+        onLayout={onIslandsLayout}
         accessibilityElementsHidden={!visible}
         importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
         style={[
@@ -187,7 +201,8 @@ export function ContentActionBar({
           styles.islandsContainer,
           {
             bottom,
-            height: CONTENT_ACTION_BAR_HEIGHT,
+            minHeight: CONTENT_ACTION_BAR_HEIGHT,
+            height: wrapIslands ? undefined : CONTENT_ACTION_BAR_HEIGHT,
             opacity: useGlass ? 1 : visible ? 1 : 0,
             transform:
               useGlass && !visible
@@ -202,7 +217,12 @@ export function ContentActionBar({
         >
           <IslandsContainer
             {...(useGlass ? { spacing: 8 } : {})}
-            style={styles.islandsInnerRow}
+            testID="content-action-islands-row"
+            pointerEvents={wrapIslands ? 'box-none' : undefined}
+            style={[
+              styles.islandsInnerRow,
+              wrapIslands && styles.wrappingIslandsRow,
+            ]}
           >
             {leading ? (
               <View
@@ -237,7 +257,12 @@ export function ContentActionBar({
               </View>
             ) : null}
 
-            <View style={styles.islandRightGroup}>
+            <View
+              style={[
+                styles.islandRightGroup,
+                wrapIslands && styles.wrappingIslandsTrailing,
+              ]}
+            >
               {trailing ? (
                 <View
                   style={[
@@ -492,6 +517,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     backgroundColor: 'transparent',
   },
+  // The native layout measures both islands, including scaled count text.
+  // If they do not fit, keep the controls intact on two lines.
+  wrappingIslandsRow: {
+    flex: 0,
+    flexWrap: 'wrap',
+    columnGap: ISLAND_ROW_GAP,
+    rowGap: ISLAND_ROW_GAP,
+  },
+  wrappingIslandsTrailing: { marginLeft: 'auto' },
   islandContainer: {
     height: CONTENT_ACTION_BAR_HEIGHT,
     borderRadius: CONTENT_ACTION_BAR_HEIGHT / 2,

@@ -204,7 +204,7 @@
       "package": "com.huamu013.ZhihuMinusMinus",
       "permissions": ["REQUEST_INSTALL_PACKAGES"],
       "predictiveBackGestureEnabled": true,
-      "versionCode": 1002
+      "versionCode": 1003
     },
     "experiments": {
       "typedRoutes": true
@@ -213,7 +213,7 @@
       "eas": {
         "projectId": "faa0f061-50e6-4ec4-bb6f-accda0dbd24f"
       },
-      "lastUpdated": "2026-11-22",
+      "lastUpdated": "2026-12-16",
       "releaseNotes": {
         "v0.0.12": [
           "基础稳定性优化: 修复了若干 UI 细节与已知的小概率崩溃问题。"
@@ -270,10 +270,11 @@
         ]
       },
       "router": {},
-      "status": "🚀 v0.10.1 - 功能完善中"
+      "status": "🚀 v0.10.3 - 功能完善中"
     },
     "icon": "./src/assets/images/icon.png",
     "ios": {
+      "buildNumber": "301",
       "bundleIdentifier": "com.huamu013.ZhihuMinusMinus",
       "icon": "./src/assets/images/app-icons/default.png",
       "infoPlist": {
@@ -282,8 +283,7 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "scheme": "zhihu",
-      "supportsTablet": true,
-      "buildNumber": "259"
+      "supportsTablet": true
     },
     "name": "知乎 minusT",
     "orientation": "default",
@@ -360,7 +360,7 @@
     "scheme": "zhihu--",
     "slug": "ZhihuMinusT",
     "userInterfaceStyle": "automatic",
-    "version": "0.10.2",
+    "version": "0.10.3",
     "web": {
       "bundler": "metro",
       "favicon": "./src/assets/images/favicon.png",

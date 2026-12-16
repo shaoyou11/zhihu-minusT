@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { useCallback, useEffect } from 'react';
+import { type LayoutChangeEvent, StyleSheet } from 'react-native';
 import {
   useAnimatedStyle,
   useSharedValue,
@@ -10,9 +10,9 @@ import type { ZhihuPreviewAnswerMetadata } from '@/api/zhihu/nextRender';
 import { CollectionButton } from '@/components/CollectionButton';
 import { CommentBubbleIcon } from '@/components/CommentBubbleIcon';
 import {
-  CONTENT_ACTION_BAR_HEIGHT,
   ContentActionBar,
   getContentActionBarBottom,
+  WRAPPED_ACTION_BAR_HEIGHT,
 } from '@/components/ContentActionBar';
 import { useContentActionBarColor } from '@/components/ContentActionBarColor';
 import { ContentActionButton } from '@/components/ContentActionButton';
@@ -28,6 +28,7 @@ interface AnswerPreviewFloatingBarProps {
   visible: boolean;
   bottomInset: number;
   canCollapse?: boolean;
+  onHeightChange?: (height: number) => void;
   onCollapse: (answerId: string) => void;
   onMore: (answer: ZhihuPreviewAnswerMetadata) => void;
 }
@@ -43,6 +44,7 @@ export function AnswerPreviewFloatingBar({
   visible,
   bottomInset,
   canCollapse = true,
+  onHeightChange,
   onCollapse,
   onMore,
 }: AnswerPreviewFloatingBarProps) {
@@ -52,24 +54,32 @@ export function AnswerPreviewFloatingBar({
   const shown = visible && answer !== null;
   const isGlass = useIsLiquidGlassActive();
   const bottom = getContentActionBarBottom(bottomInset);
-  const hideDistance = bottom + CONTENT_ACTION_BAR_HEIGHT + 24;
+  const hideDistance = bottom + WRAPPED_ACTION_BAR_HEIGHT + 24;
+  const handleIslandsLayout = useCallback(
+    ({ nativeEvent }: LayoutChangeEvent) => {
+      const { height } = nativeEvent.layout;
+      if (height > 0) onHeightChange?.(height);
+    },
+    [onHeightChange],
+  );
 
   const progress = useSharedValue(0);
   useEffect(() => {
     progress.value = withTiming(shown ? 1 : 0, { duration: 220 });
   }, [progress, shown]);
   const animatedStyle = useAnimatedStyle(() => {
-    const translateY = (1 - progress.value) * (isGlass ? hideDistance : 100);
+    const translateY = (1 - progress.value) * hideDistance;
     return {
       opacity: isGlass ? 1 : progress.value,
       transform: [{ translateY }],
     };
   });
   const collapseAction =
-    shown && answer && canCollapse ? (
+    answer && canCollapse ? (
       <ContentActionButton
         accessibilityRole="button"
         accessibilityLabel="收起当前回答"
+        disabled={!shown}
         style={compact ? styles.collapseInline : styles.collapseCircle}
         onPress={() => {
           if (shown) onCollapse(answer.id);
@@ -86,7 +96,8 @@ export function AnswerPreviewFloatingBar({
       style={animatedStyle}
       variant="islands"
       interactiveGlass
-      shrinkLeading
+      wrapIslands
+      onIslandsLayout={handleIslandsLayout}
       leading={
         answer ? (
           <SegmentedVoteCapsule
@@ -94,7 +105,6 @@ export function AnswerPreviewFloatingBar({
             count={answer.voteup_count}
             voted={answer.relationship.voting}
             type="answers"
-            allowCountShrink
             flatWhenNeutral
           />
         ) : null

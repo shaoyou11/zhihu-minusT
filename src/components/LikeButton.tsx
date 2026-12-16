@@ -186,7 +186,7 @@ export const LikeButton = ({
           : variant === 'ghost'
             ? 'flex-row items-center bg-transparent py-1 px-1 rounded-full'
             : variant === 'segmented'
-              ? 'flex-row items-center justify-center bg-transparent py-1.5 px-3'
+              ? 'flex-row items-center justify-center bg-transparent px-3'
               : 'flex-row items-center justify-center bg-transparent px-1.5 py-1 rounded-full'
       }
       style={[
@@ -236,6 +236,7 @@ export const LikeButton = ({
                 color: foregroundColor,
                 ...(allowCountShrink && { flexShrink: 1, minWidth: 0 }),
               }}
+              maxFontSizeMultiplier={2}
               numberOfLines={allowCountShrink ? 1 : undefined}
               ellipsizeMode={allowCountShrink ? 'tail' : undefined}
             >
