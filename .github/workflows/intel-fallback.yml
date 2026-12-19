@@ -1,7 +1,7 @@
 name: ARM 排队失败后切换 Intel
 on:
   workflow_run:
-    workflows: ['minusT iOS 自动编译发布']
+    workflows: ["minusT iOS 自动编译发布"]
     types: [completed]
 permissions:
   actions: write
