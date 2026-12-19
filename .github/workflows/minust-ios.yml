@@ -5,6 +5,10 @@ on:
     paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
+      intel_fallback:
+        description: 使用 Intel 编译机补跑
+        type: boolean
+        default: false
       force_build:
         description: 即使源码未变化也重新编译发布
         required: false
@@ -92,9 +96,10 @@ jobs:
           path: ${{ runner.temp }}/minust-sync-conflicts.txt
           if-no-files-found: ignore
   ios:
+    name: ios ${{ needs.quality.outputs.commit }} ${{ inputs.force_build && 'force' || 'normal' }}
     needs: quality
     if: needs.quality.outputs.build == 'true'
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_fallback && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 60
     permissions:
       contents: write
